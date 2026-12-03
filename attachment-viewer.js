@@ -74,6 +74,18 @@
     byId('slides').hidden = false;
   }
 
+  function showFileContent(content) {
+    const container = byId('file-content');
+    container.replaceChildren(content);
+    container.hidden = false;
+    status.hidden = true;
+    content.addEventListener('error', () => {
+      container.hidden = true;
+      status.textContent = '此文件暂无法预览，可下载原文件。';
+      status.hidden = false;
+    });
+  }
+
   async function openFile() {
     const asset = parameters.get('asset') || '';
     const key = parameters.get('key');
@@ -82,7 +94,7 @@
     if (format === 'pdf' && file && file.type !== 'application/pdf') file = new Blob([file], { type: 'application/pdf' });
     // Only resolve the bundled PDF path supplied by the prototype.
     const url = file ? URL.createObjectURL(file) : asset === 'assets/4r-user-guide.pdf' ? './' + asset : '';
-    if (!url) { status.textContent = '找不到文件，请从平台资料重新打开。'; return; }
+    if (!url) { status.textContent = '找不到文件，请从原页面重新打开。'; return; }
     download.href = url;
     download.download = name;
     download.hidden = false;
@@ -95,12 +107,22 @@
     } else if (format === 'pptx' && file) {
       const deck = await window.readTeachingSlides(file);
       renderSlides(deck.slides);
+    } else if (format === 'image' || format === 'video') {
+      const media = document.createElement(format === 'image' ? 'img' : 'video');
+      if (format === 'image') media.alt = name;
+      else media.controls = true;
+      showFileContent(media);
+      media.src = url;
+    } else if (format === 'text' && file) {
+      const text = document.createElement('pre');
+      text.textContent = await file.text();
+      showFileContent(text);
     } else {
       status.textContent = '请下载文件后打开。';
     }
   }
 
   openFile().catch(() => {
-    status.textContent = download.hidden ? '暂时无法打开文件，请从平台资料重试。' : '此文件暂无法预览，可下载原文件。';
+    status.textContent = download.hidden ? '暂时无法打开文件，请从原页面重试。' : '此文件暂无法预览，可下载原文件。';
   });
 })();

@@ -62,12 +62,22 @@
     return '';
   }
 
-  function openPresentationFile(attachment, title) {
+  function viewerFormat(attachment) {
+    const presentation = presentationFormat(attachment);
+    if (presentation) return presentation;
+    if (attachment.type?.startsWith('image/')) return 'image';
+    if (attachment.type?.startsWith('video/')) return 'video';
+    if (attachment.type === 'text/plain' || /\.txt$/i.test(attachment.name)) return 'text';
+    return '';
+  }
+
+  function openAttachmentViewer(attachment, title) {
     const url = new URL('./attachment-viewer.html', window.location.href);
+    const name = attachment.name || '附件';
     const parameters = new URLSearchParams({
-      title: title || attachment.name,
-      name: attachment.name,
-      format: presentationFormat(attachment)
+      title: title || name,
+      name,
+      format: viewerFormat(attachment)
     });
     if (attachment.url) parameters.set('asset', attachment.url.replace(/^\.\//, ''));
     if (attachment.sample) parameters.set('sample', attachment.sample);
@@ -119,7 +129,7 @@
   }
 
   window.TeachingFiles = {
-    stageFile, keepFile, getFile, openPresentationFile, readViewerFile,
+    stageFile, keepFile, getFile, openAttachmentViewer, readViewerFile,
     isPresentationFile: attachment => Boolean(presentationFormat(attachment))
   };
 })();

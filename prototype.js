@@ -3,7 +3,7 @@
 
   const { createApp, computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } = Vue;
   const { ElMessage } = ElementPlus;
-  const { stageFile, keepFile, getFile, openPresentationFile, isPresentationFile } = window.TeachingFiles;
+  const { stageFile, keepFile, getFile, openAttachmentViewer, isPresentationFile } = window.TeachingFiles;
   const {
     ArticleEditor, cleanHtml, hasArticleContent, legacyArticle, webLink: safeLink,
     coverFor, coverTarget, captureCover, shareCover, snapshotFormat, coverSource
@@ -19,6 +19,7 @@
     showcase: '资讯与成果', planner: '课程规划', platform: '平台资料维护', branch: '分校内容维护'
   };
   const branchTabs = ['team', 'honor', 'outcome'];
+  const honorScorePageSize = 10;
   const starterBannerIds = ['declaration', 'system-guide', 'teaching-review-slides'];
   const identities = [
     { id: 'super', label: '超管', role: 'super' },
@@ -33,6 +34,7 @@
   const clean = value => String(value ?? '').trim();
   const uniqueSpecialtyTags = values => [...new Set(values.map(clean).filter(Boolean))];
   const profileSpecialtyTags = (items = {}) => Object.values(items).flatMap(profile => profile?.specialties || []);
+  const teamMemberIds = item => [...new Set([item.captain, ...(item.members || [])].filter(Boolean))];
   const uniqueId = () => globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2);
   const resourceTypes = { link: '网页链接', article: '图文稿件', attachment: '附件' };
   const honorScoreParts = {
@@ -62,6 +64,41 @@
   function comparePublishedTeams(a, b) {
     return comparePublished(a, b, compareProducts(a.published, b.published));
   }
+  function caseScoreValue(value) {
+    return clean(value).normalize('NFKC').replace(/\s*分$/, '');
+  }
+  function caseScorePair(item) {
+    const before = caseScoreValue(item.before);
+    const after = caseScoreValue(item.after);
+    return before && after ? { before, after, metric: clean(item.metric) } : null;
+  }
+  function caseScoreSummary(item) {
+    const score = caseScorePair(item);
+    return score ? [score.metric, `${score.before} → ${score.after}`].filter(Boolean).join(' ') : clean(item.result);
+  }
+  function legacyCaseResult(item) {
+    const summary = clean(item.result);
+    const score = caseScorePair(item);
+    if (!summary || !score) return summary;
+    let wording = summary.normalize('NFKC');
+    for (const label of [item.product, score.metric, item.source].map(clean).filter(Boolean)) {
+      wording = wording.replaceAll(label.normalize('NFKC'), '');
+    }
+    const pair = wording.trim().match(/^[从由]?\s*(\d+(?:\.\d+)?)\s*分?\s*(?:→|->|(?:提升|提高|上升|升|提)?(?:至|到))\s*(\d+(?:\.\d+)?)\s*分?\s*[。.!！]?$/u);
+    return pair && Number(pair[1]) === Number(score.before) && Number(pair[2]) === Number(score.after) ? '' : summary;
+  }
+  function caseStoryFromLegacy(item) {
+    const background = [item.context, item.problem, clean(item.duration) && '教学周期：' + clean(item.duration)]
+      .map(clean).filter(Boolean).join('\n\n');
+    const story = [
+      { id: 'case-background', type: 'text', heading: '学情诊断', text: background },
+      { id: 'case-method', type: 'text', heading: '教学做法', text: clean(item.method) }
+    ].filter(block => block.text);
+    if (item.blocks?.length) story.push(...item.blocks);
+    else if (clean(item.body)) story.push({ id: 'case-body', type: 'text', text: item.body });
+    if (clean(item.takeaway)) story.push({ id: 'case-takeaway', type: 'text', heading: '可复用做法', text: item.takeaway });
+    return story;
+  }
   function honorScoreBreakdown(item) {
     return (honorScoreParts[item?.product] || [])
       .map(label => ({ label, value: clean(item?.itemScores?.[label]) })).filter(part => part.value);
@@ -87,6 +124,31 @@
     return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date).replaceAll('/', '-');
   }
 
+  function openAttachment(attachment, title) {
+    if (!openAttachmentViewer(attachment, title)) ElMessage.warning('请允许此页面打开新标签页后重试。');
+  }
+
+  function migrateTeamProfiles(state) {
+    for (const { orgId, draft, published } of state.records.team) {
+      for (const item of [draft, published].filter(Boolean)) {
+        if (item.memberProfiles) continue;
+        item.memberProfiles = Object.fromEntries(teamMemberIds(item).map(id => {
+          const key = orgId + ':' + id;
+          const oldProfile = item.profileDraft?.[id] || state.profiles?.[key] || profiles[key] || {};
+          const profile = { specialties: [], ...clone(oldProfile) };
+          const bio = item.profileDraft?.[id]?.bio ?? item.bioDraft?.[id] ?? state.bios?.[key];
+          if (bio !== undefined) profile.bio = bio;
+          return [id, profile];
+        }));
+        delete item.profileDraft;
+        delete item.bioDraft;
+      }
+    }
+    delete state.profiles;
+    delete state.bios;
+    return state;
+  }
+
   function restoreState() {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -96,41 +158,27 @@
         saved.bannerCovers ||= Object.fromEntries(saved.records.resource
           .filter(row => saved.bannerIds.includes(row.id) && row.published?.bannerCover)
           .map(row => [row.id, row.published.bannerCover]));
-        if (!saved.profiles) {
-          saved.profiles = clone(profiles);
-          for (const [key, bio] of Object.entries(saved.bios || {})) {
-            saved.profiles[key] = { ...saved.profiles[key], bio };
-          }
-          delete saved.bios;
-        }
         for (const [kind, list] of Object.entries(records)) {
           for (const record of list) {
             const existing = saved.records[kind].find(item => item.id === record.id);
             if (!existing) saved.records[kind].push(clone(record));
             if (kind === 'team' && existing?.published && existing.updatedAt === record.updatedAt) {
-              const publishedSortOrder = existing.published.sortOrder;
+              const { sortOrder: publishedSortOrder, memberProfiles } = existing.published;
               existing.published = clone(record.published);
               if (publishedSortOrder !== undefined) existing.published.sortOrder = publishedSortOrder;
+              if (memberProfiles) existing.published.memberProfiles = memberProfiles;
             }
             if (kind === 'honor' && existing?.published && existing.updatedAt === record.updatedAt) {
               existing.published = { ...clone(record.published), ...existing.published };
             }
           }
         }
-        for (const { draft, orgId } of saved.records.team) {
-          if (!draft?.bioDraft) continue;
-          draft.profileDraft ||= {};
-          for (const [id, bio] of Object.entries(draft.bioDraft)) {
-            draft.profileDraft[id] ??= { specialties: [], ...saved.profiles[orgId + ':' + id], bio };
-          }
-          delete draft.bioDraft;
-        }
-        return saved;
+        return migrateTeamProfiles(saved);
       }
     } catch {
       // Local pages can still run with ephemeral state when storage is unavailable.
     }
-    return { records: clone(records), profiles: clone(profiles), specialtyTags: {}, bannerIds: starterBannerIds.slice(), bannerCovers: {} };
+    return migrateTeamProfiles({ records: clone(records), specialtyTags: {}, bannerIds: starterBannerIds.slice(), bannerCovers: {} });
   }
 
   const AttachmentPreview = {
@@ -259,10 +307,10 @@
     setup(props) {
       const people = computed(() => {
         const item = props.item || {};
-        return [item.captain, ...(item.members || [])].filter(Boolean).map(id => ({
+        return teamMemberIds(item).map(id => ({
           id, name: staff[props.orgId]?.find(person => person.id === id)?.name || '',
           role: id === item.captain ? '队长' : '队员',
-          profile: item.profileDraft?.[id] || props.data.profiles[props.orgId + ':' + id] || {}
+          profile: item.memberProfiles?.[id] || {}
         }));
       });
       const teamName = computed(() => props.data.records.team
@@ -270,11 +318,16 @@
       const learningStory = computed(() => hasArticleContent(props.item?.learningStoryHtml) ? cleanHtml(props.item.learningStoryHtml) : '');
       const legacyJourney = computed(() => props.item?.learningStoryHtml === undefined ? clean(props.item?.journey) : '');
       const scoreParts = computed(() => honorScoreBreakdown(props.item));
-      const blocks = computed(() => props.item?.blocks?.length ? props.item.blocks : props.item?.body
-        ? [{ id: 'body', type: 'text', text: props.item.body }] : []);
+      const caseHtml = computed(() => hasArticleContent(props.item.caseHtml) ? cleanHtml(props.item.caseHtml) : '');
+      const caseScore = computed(() => caseScorePair(props.item));
+      const caseBlocks = computed(() => {
+        const story = props.item.caseHtml === undefined ? caseStoryFromLegacy(props.item) : props.item.blocks || [];
+        const result = caseScore.value && legacyCaseResult(props.item);
+        return result ? [...story, { id: 'case-result', type: 'text', heading: '成果说明', text: result }] : story;
+      });
       const articleHtml = computed(() => props.item?.articleHtml === undefined ? null : cleanHtml(props.item.articleHtml));
-      return { people, teamName, scoreParts, blocks, articleHtml, learningStory, legacyJourney,
-        resourceType, categoryLabel, safeLink, formatDate };
+      return { people, teamName, scoreParts, caseHtml, caseBlocks, caseScore, articleHtml, learningStory, legacyJourney,
+        resourceType, categoryLabel, safeLink, formatDate, openAttachment };
     }
   };
 
@@ -509,11 +562,11 @@
       function staffName(id, targetOrg = orgId.value) {
         return staff[targetOrg]?.find(person => person.id === id)?.name || '';
       }
-      function staffProfile(id, targetOrg = orgId.value) {
-        return data.profiles[targetOrg + ':' + id] || {};
+      function publishedTeam(id, targetOrg) {
+        return data.records.team.find(rec => rec.id === id && rec.orgId === targetOrg)?.published;
       }
       function teamName(id, targetOrg = orgId.value) {
-        return data.records.team.find(rec => rec.id === id && rec.orgId === targetOrg)?.published?.title || '';
+        return publishedTeam(id, targetOrg)?.title || '';
       }
 
       function itemSummary(kind, item, includeProduct = false) {
@@ -525,7 +578,7 @@
         } else if (kind === 'honor') {
           fields = [item.score && '官考 ' + item.score, item.school, item.grade || item.stage];
         } else {
-          fields = [item.result, teamName(item.teamId)];
+          fields = [caseScoreSummary(item), teamName(item.teamId)];
         }
         return [includeProduct && item.product, ...fields].filter(Boolean).join(' · ');
       }
@@ -587,7 +640,7 @@
             return;
           }
           if (type === 'attachment' && isPresentationFile(item.attachment)) {
-            if (!openPresentationFile(item.attachment, item.title)) ElMessage.warning('请允许此页面打开新标签页后重试。');
+            openAttachment(item.attachment, item.title);
             return;
           }
         }
@@ -601,7 +654,7 @@
         }
       }
 
-      watch([identityId, orgId], ([, nextOrg], [, previousOrg]) => {
+      watch([identityId, orgId], ([nextIdentity, nextOrg], [previousIdentity, previousOrg]) => {
         detail.value = null;
         reading.value = null;
         list.value = null;
@@ -610,7 +663,8 @@
         editor.value = null;
         bannerSetup.value = null;
         editorUploads.clear();
-        resetFilters();
+        resetContentFilters();
+        if (nextIdentity !== previousIdentity) filterOrg.value = null;
         if (nextOrg !== previousOrg) {
           honorProduct.value = honorGroups.value.find(group => group.items.length)?.product || products[0];
         }
@@ -748,6 +802,7 @@
       const filterName = ref('');
       const filterCategory = ref('');
       const filterStatus = ref('');
+      const filterOrg = ref(null);
 
       function status(record) {
         if (record.published) return record.draft ? '有未发布修改' : '已发布';
@@ -763,6 +818,7 @@
         return data.records[kind].filter(record => {
           const item = record.draft || record.published;
           return organizationCanEdit(kind, record.orgId) && item &&
+            (kind === 'resource' || !isSuper.value || !filterOrg.value || record.orgId === filterOrg.value) &&
             (!query || clean(item.title).includes(query)) &&
             (!filterCategory.value || item.category === filterCategory.value) &&
             (!filterStatus.value || status(record) === filterStatus.value);
@@ -775,21 +831,27 @@
             (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || a.id.localeCompare(b.id);
         });
       });
-      function resetFilters() {
+      function resetContentFilters() {
         filterName.value = '';
         filterCategory.value = '';
         filterStatus.value = '';
       }
-      watch(maintenanceKind, resetFilters);
+      function resetFilters() {
+        resetContentFilters();
+        if (page.value === 'branch') filterOrg.value = null;
+      }
+      watch(maintenanceKind, resetContentFilters);
 
       const editor = ref(null);
+      const editorNeedsOrg = computed(() => Boolean(editor.value && editor.value.kind !== 'resource' && !editor.value.orgId));
+      const editorOrganizations = computed(() => organizations.filter(org => organizationCanEdit('team', org.id)));
       const editorUploads = new Map();
       const saving = ref(false);
       const teamPanel = computed(() => editor.value?.teamPanel || null);
       const teacherSpecialtyOptions = computed(() => {
         const editing = editor.value;
         if (editing?.kind !== 'team') return [];
-        return uniqueSpecialtyTags([...orgSpecialtyTags(editing.orgId), ...profileSpecialtyTags(editing.item.profileDraft)])
+        return uniqueSpecialtyTags([...orgSpecialtyTags(editing.orgId), ...profileSpecialtyTags(editing.item.memberProfiles)])
           .sort((left, right) => left.localeCompare(right, 'zh-CN'));
       });
       const honorPicker = computed(() => editor.value?.honorPicker || null);
@@ -797,18 +859,27 @@
       const honorScoreRows = computed(() => {
         const panel = honorPicker.value;
         if (!panel) return [];
-        const query = clean(panel.query).toLowerCase();
+        const { query, product } = panel.filters;
         return honorScores.filter(row => eligibleHonorScore(row, editor.value.orgId) &&
-          (!panel.product || panel.product === row.product) &&
+          (!product || product === row.product) &&
           (row.studentName.toLowerCase().includes(query) || row.studentNumber.toLowerCase().includes(query)))
           .sort((left, right) => clean(right.examDate).localeCompare(clean(left.examDate)));
       });
-      const pickedHonorScore = computed(() => honorScoreRows.value.find(row => row.id === honorPicker.value?.selectedId));
+      const honorScorePage = computed(() => {
+        const page = honorPicker.value?.page || 1;
+        const start = (page - 1) * honorScorePageSize;
+        return honorScoreRows.value.slice(start, start + honorScorePageSize);
+      });
+      const editorContentReady = computed(() => {
+        const editing = editor.value;
+        if (editing?.kind === 'honor') return editing.item.learningStoryHtml !== undefined;
+        if (editing?.kind === 'outcome') return editing.item.caseHtml !== undefined;
+        return editing?.kind !== 'resource' || editing.item.type !== 'article' || editing.item.articleHtml !== undefined;
+      });
       const editorReady = computed(() => {
         const editing = editor.value;
-        if (editing?.kind === 'team') return !teamPanel.value && validTeamCaptain(editing.item, editing.orgId);
-        if (editing?.kind === 'honor') return editing.item.learningStoryHtml !== undefined;
-        return editing?.kind !== 'resource' || editing.item.type !== 'article' || editing.item.articleHtml !== undefined;
+        if (!editing || editorNeedsOrg.value || !editorContentReady.value) return false;
+        return editing.kind !== 'team' || (!teamPanel.value && validTeamCaptain(editing.item, editing.orgId));
       });
       const editorPeople = computed(() => staff[editor.value?.orgId] || []);
       const editorTeams = computed(() => data.records.team
@@ -822,7 +893,7 @@
         if (editor.value?.kind !== 'team') return;
         for (const id of ids) {
           const item = editor.value.item;
-          item.profileDraft[id] ??= { specialties: [], ...clone(staffProfile(id, editor.value.orgId)) };
+          item.memberProfiles[id] ??= { specialties: [] };
         }
       }, { flush: 'sync' });
 
@@ -831,29 +902,23 @@
       }
 
       function teamPeople(item, targetOrg) {
-        return [...new Set([item.captain, ...(item.members || [])])].filter(id => staffName(id, targetOrg));
+        return teamMemberIds(item).filter(id => staffName(id, targetOrg));
       }
 
       function orgSpecialtyTags(targetOrg) {
-        const current = Object.entries(data.profiles)
-          .filter(([key]) => key.startsWith(targetOrg + ':'))
-          .flatMap(([, profile]) => profile.specialties || []);
-        const drafts = data.records.team.filter(record => record.orgId === targetOrg && record.draft)
-          .flatMap(record => profileSpecialtyTags(record.draft.profileDraft));
-        return [...(data.specialtyTags[targetOrg] || []), ...current, ...drafts];
+        const inUse = data.records.team.filter(record => record.orgId === targetOrg).flatMap(record => [
+          ...profileSpecialtyTags(record.published?.memberProfiles), ...profileSpecialtyTags(record.draft?.memberProfiles)
+        ]);
+        return [...(data.specialtyTags[targetOrg] || []), ...inUse];
       }
 
       function rememberSpecialtyTags(targetOrg, item) {
-        data.specialtyTags[targetOrg] = uniqueSpecialtyTags([...orgSpecialtyTags(targetOrg), ...profileSpecialtyTags(item.profileDraft)]);
+        data.specialtyTags[targetOrg] = uniqueSpecialtyTags([...orgSpecialtyTags(targetOrg), ...profileSpecialtyTags(item.memberProfiles)]);
       }
 
       function updateTeacherSpecialties(values) {
         if (teamPanel.value?.mode !== 'profile') return;
-        editor.value.item.profileDraft[teamPanel.value.id].specialties = uniqueSpecialtyTags(values);
-      }
-
-      function teamProfileComplete(profile) {
-        return Boolean((profile?.photo || Number.isInteger(profile?.portrait)) && clean(profile.bio) && clean(profile.philosophy) && profile.specialties?.length);
+        editor.value.item.memberProfiles[teamPanel.value.id].specialties = uniqueSpecialtyTags(values);
       }
 
       function addTeamMembers() {
@@ -873,6 +938,7 @@
         const removePrevious = teamPanel.value?.mode === 'replace';
         item.captain = id;
         item.members = roster.filter(member => member !== id && (!removePrevious || member !== previousCaptain));
+        if (removePrevious) delete item.memberProfiles[previousCaptain];
         editor.value.teamPanel = null;
         suggestTeamName();
       }
@@ -881,6 +947,7 @@
         const item = editor.value.item;
         if (id !== item.captain) {
           item.members = (item.members || []).filter(member => member !== id);
+          delete item.memberProfiles[id];
         } else if (selectedPeople.value.some(member => member !== id)) {
           editor.value.teamPanel = { mode: 'replace', candidate: '' };
         } else {
@@ -890,23 +957,44 @@
 
       function blank(kind) {
         if (kind === 'resource') return { title: '', category: '', type: 'link', url: '', summary: '', blocks: [], attachment: null };
-        if (kind === 'team') return { title: '', product: '', captain: '', members: [], profileDraft: {} };
+        if (kind === 'team') return { title: '', product: '', captain: '', members: [], memberProfiles: {} };
         if (kind === 'honor') return { title: '', officialScoreId: '', school: '', stage: '', grade: '', summary: '', coverImage: null, learningStoryHtml: '' };
-        return { title: '', product: '', teamId: '', problem: '', context: '', result: '', method: '', blocks: [], before: '', after: '', metric: '', source: '', duration: '', lessons: '', takeaway: '' };
+        return { title: '', product: '', teamId: '', caseHtml: '', before: '', after: '', metric: '', source: '', lessons: '', attachment: null };
       }
 
       function editRecord(record = null) {
         const kind = maintenanceKind.value;
-        const targetOrg = record ? record.orgId : kind === 'resource' ? null : orgId.value;
-        if (!organizationCanEdit(kind, targetOrg)) return;
+        const available = editorOrganizations.value;
+        const defaultOrg = available.find(org => org.id === filterOrg.value) || (available.length === 1 ? available[0] : null);
+        const targetOrg = record ? record.orgId : kind === 'resource' ? null : defaultOrg?.id ?? null;
+        const canChooseOrg = !record && kind !== 'resource' && targetOrg === null && available.length > 0;
+        if (!canChooseOrg && !organizationCanEdit(kind, targetOrg)) return;
         const item = record ? clone(record.draft || record.published) : blank(kind);
-        if (kind === 'team') item.profileDraft ||= {};
         item.sortOrder = sortNumber(item);
         if (kind === 'resource') item.type = resourceType(item);
         item.blocks ||= item.body ? [{ id: uniqueId(), type: 'text', heading: '', text: item.body }] : [];
         if (kind === 'resource') delete item.body;
         editorUploads.clear();
         editor.value = { id: record?.id, kind, orgId: targetOrg, item };
+        if (kind === 'outcome') {
+          const editing = editor.value;
+          const team = publishedTeam(item.teamId, targetOrg);
+          if (team) item.product = team.product;
+          const result = legacyCaseResult(item);
+          delete item.result;
+          if (item.caseHtml === undefined || result) {
+            const existingHtml = item.caseHtml;
+            const story = existingHtml === undefined ? caseStoryFromLegacy(item) : [];
+            const attachments = existingHtml === undefined ? [] : item.blocks;
+            if (result) story.push({ type: 'text', heading: '成果说明', text: result });
+            editing.item.caseHtml = undefined;
+            legacyArticle(story, '', image => attachments.push(image)).then(html => {
+              if (editor.value !== editing) return;
+              editing.item.blocks = attachments;
+              editing.item.caseHtml = (existingHtml || '') + html;
+            });
+          }
+        }
         if (kind === 'honor' && item.learningStoryHtml === undefined) {
           const editing = editor.value;
           if (!clean(item.journey)) editing.item.learningStoryHtml = '';
@@ -921,6 +1009,24 @@
             if (editor.value === editing) editing.item.articleHtml = html;
           });
         }
+      }
+
+      function updateEditorOrg(targetOrg) {
+        const editing = editor.value;
+        if (!editing || editing.id || saving.value || editing.kind === 'resource' || editing.orgId === targetOrg || !organizationCanEdit(editing.kind, targetOrg)) return;
+        const { kind, item } = editing;
+        if (kind === 'team') {
+          if (item.title === editing.suggestedTeamName) item.title = '';
+          delete editing.suggestedTeamName;
+          Object.assign(item, { captain: '', members: [], memberProfiles: {} });
+          editing.teamPanel = null;
+        } else if (kind === 'honor') {
+          Object.assign(item, { officialScoreId: '', product: '', score: '', examDate: '', itemScores: {} });
+          closeHonorPicker();
+        } else if (kind === 'outcome') {
+          Object.assign(item, { teamId: '', product: '' });
+        }
+        editing.orgId = targetOrg;
       }
 
       function chooseFile(event, target, field, imageOnly = false) {
@@ -940,41 +1046,51 @@
         event.target.value = '';
       }
 
-      function addBlock(type) {
-        editor.value.item.blocks.push({ id: uniqueId(), type, heading: '', text: '', media: null });
+      function updateCaseTeam(id) {
+        const editing = editor.value;
+        editing.item.product = publishedTeam(id, editing.orgId)?.product || '';
       }
 
       function openHonorPicker() {
         const editing = editor.value;
         if (editing?.kind !== 'honor' || saving.value || !organizationCanEdit('honor', editing.orgId)) return;
-        editing.honorPicker = { query: '', product: '', selectedId: linkedHonorScore.value?.id || '' };
+        editing.honorPicker = { query: '', product: '', filters: { query: '', product: '' }, page: 1 };
       }
 
-      function applyHonorScore() {
+      function closeHonorPicker() {
+        if (editor.value) editor.value.honorPicker = null;
+      }
+
+      function searchHonorScores() {
+        const panel = honorPicker.value;
+        if (!panel) return;
+        panel.filters = { query: clean(panel.query).toLowerCase(), product: panel.product };
+        panel.page = 1;
+      }
+
+      function applyHonorScore(scoreId) {
         const editing = editor.value;
-        const row = pickedHonorScore.value;
-        if (!row || !organizationCanEdit('honor', editing.orgId)) return;
+        if (!honorPicker.value || !organizationCanEdit('honor', editing.orgId)) return;
+        const row = honorScorePage.value.find(entry => entry.id === scoreId);
+        if (!row) return;
         const { id, product, score, itemScores, examDate } = row;
         Object.assign(editing.item, { officialScoreId: id, product, score, itemScores: { ...itemScores }, examDate });
-        editing.honorPicker = null;
-      }
-
-      function moveEntry(entries, index, offset) {
-        const next = index + offset;
-        if (next >= 0 && next < entries.length) [entries[index], entries[next]] = [entries[next], entries[index]];
+        closeHonorPicker();
       }
 
       function suggestTeamName() {
-        const item = editor.value.item;
+        const editing = editor.value;
+        const item = editing.item;
         if (!clean(item.title) && item.captain && item.product) {
-          item.title = staffName(item.captain, editor.value.orgId) + item.product + '学术战队';
+          editing.suggestedTeamName = staffName(item.captain, editing.orgId) + item.product + '学术战队';
+          item.title = editing.suggestedTeamName;
         }
       }
 
       function organizationCanEdit(kind, targetOrg) {
         return kind === 'resource'
           ? canManageGroup.value && targetOrg === null
-          : canManageBranch.value && Boolean(organizationNames[targetOrg]) && targetOrg === orgId.value;
+          : canManageBranch.value && Boolean(organizationNames[targetOrg]) && (isSuper.value || targetOrg === identity.value.orgId);
       }
 
       function publishError(kind, item, targetOrg) {
@@ -990,12 +1106,25 @@
             if (!hasContent) return '请为图文稿件添加文字或图片。';
           }
         }
-        if (kind === 'team' && (!item.product || !validTeamCaptain(item, targetOrg))) return '请选择所属科目与本机构队长。';
+        if (kind === 'team') {
+          if (!item.product || !validTeamCaptain(item, targetOrg)) return '请选择所属科目与本机构队长。';
+          const missing = teamPeople(item, targetOrg).find(id => !clean(item.memberProfiles?.[id]?.bio));
+          if (missing) return '请填写' + staffName(missing, targetOrg) + '的个人简介。';
+        }
         if (kind === 'honor') {
           if (!findHonorScore(item.officialScoreId, targetOrg)) return '请从成绩管理选择一份本机构的有效官考成绩。';
           if (!clean(item.school) || !item.stage) return '请填写就读学校并选择学段。';
         }
-        if (kind === 'outcome' && (!item.product || !teamName(item.teamId, targetOrg) || !clean(item.problem) || !clean(item.result) || !clean(item.method))) return '请补全考试项目、所属战队、教学问题、提分结果和教学方法。';
+        if (kind === 'outcome') {
+          if (!publishedTeam(item.teamId, targetOrg)?.product) return '请选择所属战队。';
+          const score = caseScorePair(item);
+          if (!score?.metric) return '请填写进步科目、起点分和结果分。';
+          if (![score.before, score.after].every(value => /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)))) return '起点分和结果分需填写数字。';
+          const hasStory = item.caseHtml === undefined
+            ? caseStoryFromLegacy(item).some(block => clean(block.text) || block.media)
+            : hasArticleContent(item.caseHtml, true);
+          if (!hasStory) return '请填写案例正文。';
+        }
         return '';
       }
 
@@ -1023,7 +1152,7 @@
         if (editing.kind === 'team') {
           const roster = teamPeople(item, editing.orgId);
           item.members = roster.filter(id => id !== item.captain);
-          item.profileDraft = Object.fromEntries(roster.map(id => [id, item.profileDraft[id]]));
+          item.memberProfiles = Object.fromEntries(roster.map(id => [id, item.memberProfiles[id]]));
         }
         if (editing.kind === 'resource' && item.type === 'article') {
           item.articleHtml = cleanHtml(item.articleHtml);
@@ -1033,6 +1162,10 @@
           item.learningStoryHtml = cleanHtml(item.learningStoryHtml);
           delete item.journey;
         }
+        if (editing.kind === 'outcome') {
+          item.caseHtml = cleanHtml(item.caseHtml);
+          for (const field of ['body', 'context', 'problem', 'method', 'takeaway', 'duration']) delete item[field];
+        }
         if (publish) {
           const error = publishError(editing.kind, item, editing.orgId);
           if (error) return ElMessage.warning(error);
@@ -1041,7 +1174,7 @@
         try {
           const id = editing.id || uniqueId();
           const media = [item.attachment, item.coverImage, ...((item.blocks || []).map(block => block.media)),
-            ...Object.values(item.profileDraft || {}).map(profile => profile.photo)];
+            ...Object.values(item.memberProfiles || {}).map(profile => profile.photo)];
           for (const entry of media) {
             if (entry && editorUploads.has(entry.id) && !await keepFile(entry.id, editorUploads.get(entry.id))) {
               ElMessage.warning('附件已在本次会话中保存。');
@@ -1073,14 +1206,8 @@
       }
 
       function setPublished(kind, record, item, time) {
-        if (kind === 'team') {
-          rememberSpecialtyTags(record.orgId, item);
-          for (const id of [item.captain, ...item.members].filter(Boolean)) {
-            const profile = item.profileDraft?.[id];
-            if (profile) data.profiles[record.orgId + ':' + id] = profile;
-          }
-          delete item.profileDraft;
-        }
+        if (kind === 'outcome') item.product = publishedTeam(item.teamId, record.orgId).product;
+        if (kind === 'team') rememberSpecialtyTags(record.orgId, item);
         record.published = item;
         record.draft = null;
         record.withdrawn = false;
@@ -1090,7 +1217,7 @@
 
       function publishRecord(record) {
         const kind = maintenanceKind.value;
-        if (!record.draft || !organizationCanEdit(kind, record.orgId)) return;
+        if (!record.draft || record.published || !organizationCanEdit(kind, record.orgId)) return;
         const item = { ...clone(record.draft), sortOrder: sortNumber(record.draft) };
         const error = publishError(kind, item, record.orgId);
         if (error) return ElMessage.warning(error);
@@ -1118,14 +1245,15 @@
         activeBanner, autoplay, bannerHover, bannerRecords, currentBanner, bannerMedia, bannerSnapshot, setBanner, publishedResources, anchors, jump,
         bannerSetup, bannerOptions, bannerDraftRows, openBannerSetup, addBanner, moveBanner, removeBanner, saveBannerSetup,
         coverSource, uploadBannerCover, resetBannerCover, generateBannerCover, snapshotFormat,
-        teams, honors, outcomes, teamGroups, honorGroups, honorProduct, itemSummary, staffName, staffProfile, teamName,
+        teams, honors, outcomes, teamGroups, honorGroups, honorProduct, itemSummary, staffName, teamName,
         detail, reading, list, listItems, listProduct, listStage,
         listSearch, listPage, directoryProducts, openList, closeList, closeReading, categoryLabel, resourceType, resourceTypes,
-        showDetail, maintenanceTab, maintenanceKind, branchTabs, maintenanceItems, maintenanceSortOrder, filterName, filterCategory, filterStatus,
-        status, statusType, resetFilters, editor, saving, editorTeams, selectedPeople, sortNumber, editorReady,
-        teamPanel, staffMatches, teamProfileComplete, addTeamMembers, setTeamCaptain, removeTeamMember, teacherSpecialtyOptions, updateTeacherSpecialties,
-        honorPicker, linkedHonorScore, honorScoreProducts, honorScoreRows, pickedHonorScore, openHonorPicker, applyHonorScore, honorScoreBreakdown,
-        editRecord, chooseFile, addBlock, moveEntry, suggestTeamName, previewEditor, saveEditor, publishRecord, withdrawRecord, formatDate
+        showDetail, maintenanceTab, maintenanceKind, branchTabs, maintenanceItems, maintenanceSortOrder, filterName, filterCategory, filterStatus, filterOrg,
+        status, statusType, resetFilters, editor, editorNeedsOrg, editorOrganizations, updateEditorOrg, saving, editorTeams, selectedPeople, sortNumber, editorReady, editorContentReady,
+        teamPanel, staffMatches, addTeamMembers, setTeamCaptain, removeTeamMember, teacherSpecialtyOptions, updateTeacherSpecialties,
+        honorPicker, linkedHonorScore, honorScoreProducts, honorScoreRows, honorScorePage, honorScorePageSize,
+        openHonorPicker, closeHonorPicker, searchHonorScores, applyHonorScore, honorScoreBreakdown,
+        editRecord, chooseFile, caseScoreSummary, updateCaseTeam, suggestTeamName, previewEditor, saveEditor, publishRecord, withdrawRecord, formatDate
       };
     }
   };

@@ -50,7 +50,7 @@
         </header>
         <div class="tab-strip"><span class="active-tab">{{ currentPage }}</span><span class="demo-note">原型 · 示例内容</span></div>
 
-        <main class="work-area" ref="workArea">
+        <main class="work-area" ref="workArea" :aria-label="currentPage">
           <div class="page">
             <template v-if="reading">
               <div class="reader-toolbar">
@@ -64,8 +64,7 @@
             </template>
 
             <template v-else-if="list">
-              <div class="reader-toolbar"><el-button @click="closeList">返回资讯与成果</el-button><span>{{ orgName }}</span></div>
-              <div class="page-heading"><h1>{{ list.title }}</h1></div>
+              <div class="reader-toolbar"><el-button @click="closeList">返回资讯与成果</el-button><span>{{ [list.title, orgName].filter(Boolean).join(' · ') }}</span></div>
               <section class="surface directory">
                 <div v-if="list.kind !== 'resource'" class="list-filters">
                   <el-input v-model="listSearch" clearable :placeholder="list.kind === 'team' ? '搜索战队名称或队长' : '搜索展示名称'" aria-label="搜索展示名称"></el-input>
@@ -81,7 +80,7 @@
                   <template v-for="record in listItems.slice((listPage - 1) * 12, listPage * 12)" :key="record.id">
                     <honor-card v-if="list.kind === 'honor'" :item="record.published" show-product @open="showDetail('honor', record)"></honor-card>
                     <button v-else class="directory-item" @click="showDetail(list.kind, record)">
-                      <portrait v-if="list.kind === 'team'" :name="staffName(record.published.captain)" :profile="staffProfile(record.published.captain)"></portrait>
+                      <portrait v-if="list.kind === 'team'" :name="staffName(record.published.captain)" :profile="record.published.memberProfiles?.[record.published.captain]"></portrait>
                       <span v-else-if="list.kind === 'resource'" class="file-label">{{ categoryLabel(record.published) }}</span>
                       <span class="directory-copy">
                         <strong>{{ record.published.title }}</strong>
@@ -97,17 +96,6 @@
             </template>
 
             <template v-else-if="page === 'showcase'">
-              <div class="page-heading">
-                <h1>资讯与成果</h1>
-                <div class="org-switch">
-                  <label for="showcase-org">当前机构</label>
-                  <el-select v-if="isSuper" id="showcase-org" v-model="chosenOrg" filterable default-first-option placeholder="切换机构" aria-label="切换机构">
-                    <el-option v-for="org in organizations" :key="org.id" :label="org.name" :value="org.id"></el-option>
-                  </el-select>
-                  <span v-else class="org-name">{{ orgName }}</span>
-                </div>
-              </div>
-
               <div class="featured-layout" :class="{ 'no-feature': !currentBanner }">
                 <section v-if="currentBanner" class="featured" aria-label="首页资料轮播"
                     @mouseenter="bannerHover = true" @mouseleave="bannerHover = false"
@@ -138,6 +126,12 @@
                 </section>
                 <section class="quick-panel" aria-labelledby="quick-heading">
                   <h2 id="quick-heading">快捷入口</h2>
+                  <div v-if="isSuper" class="quick-org">
+                    <label for="showcase-org">当前机构</label>
+                    <el-select id="showcase-org" v-model="chosenOrg" filterable default-first-option placeholder="切换机构" aria-label="切换展示机构">
+                      <el-option v-for="org in organizations" :key="org.id" :label="org.name" :value="org.id"></el-option>
+                    </el-select>
+                  </div>
                   <div class="quick-grid">
                     <button v-for="item in anchors" :key="item.id" @click="jump(item.id)">
                       <span class="quick-icon" :class="item.shade" aria-hidden="true">{{ item.mark }}</span>
@@ -160,7 +154,7 @@
                     </header>
                     <showcase-row v-for="record in group.items.slice(0, 2)" :key="record.id"
                       :title="record.published.title" :summary="itemSummary('team', record.published)"
-                      :person-name="staffName(record.published.captain)" :profile="staffProfile(record.published.captain)"
+                      :person-name="staffName(record.published.captain)" :profile="record.published.memberProfiles?.[record.published.captain]"
                       @open="showDetail('team', record)"></showcase-row>
                     <p v-if="!group.items.length" class="small-empty">暂无{{ group.product }}战队</p>
                   </article>
@@ -202,7 +196,7 @@
                       </template>
                       <template #summary>
                         <span class="row-metadata">
-                          <span v-if="record.published.result" class="row-result">{{ record.published.result }}</span>
+                          <span v-if="caseScoreSummary(record.published)" class="row-result">{{ caseScoreSummary(record.published) }}</span>
                           <small>{{ teamName(record.published.teamId) }}</small>
                         </span>
                       </template>
@@ -229,17 +223,6 @@
             <planner v-else-if="page === 'planner' && canPlan"></planner>
 
             <template v-else>
-              <div class="page-heading">
-                <h1>{{ currentPage }}</h1>
-                <div v-if="page === 'branch'" class="org-switch">
-                  <label for="maintenance-org">维护机构</label>
-                  <el-select v-if="isSuper" id="maintenance-org" v-model="chosenOrg" filterable default-first-option
-                    placeholder="切换维护机构" aria-label="切换维护机构">
-                    <el-option v-for="org in organizations" :key="org.id" :label="org.name" :value="org.id"></el-option>
-                  </el-select>
-                  <span v-else class="org-name">{{ orgName }}</span>
-                </div>
-              </div>
               <el-tabs v-if="page === 'branch'" v-model="maintenanceTab" class="maintenance-tabs">
                 <el-tab-pane v-for="kind in branchTabs" :key="kind" :name="kind" :label="labels[kind]"></el-tab-pane>
               </el-tabs>
@@ -249,6 +232,10 @@
                     <el-input v-model="filterName" :placeholder="'搜索' + labels[maintenanceKind] + '名称'" aria-label="搜索内容名称" clearable></el-input>
                     <el-select v-if="maintenanceKind === 'resource'" v-model="filterCategory" placeholder="资料分类" aria-label="资料分类" clearable>
                       <el-option v-for="category in categories" :key="category" :label="category" :value="category"></el-option>
+                    </el-select>
+                    <el-select v-if="page === 'branch' && isSuper" v-model="filterOrg" filterable clearable
+                      placeholder="全部机构" aria-label="按所属机构筛选">
+                      <el-option v-for="org in organizations" :key="org.id" :label="org.name" :value="org.id"></el-option>
                     </el-select>
                     <el-select v-model="filterStatus" placeholder="发布状态" aria-label="发布状态" clearable>
                       <el-option v-for="value in ['草稿', '已发布', '有未发布修改', '已下架']" :key="value" :label="value" :value="value"></el-option>
@@ -265,6 +252,9 @@
                   @sort-change="maintenanceSortOrder = $event.order || 'ascending'">
                   <el-table-column label="名称" min-width="200" show-overflow-tooltip>
                     <template #default="{ row }">{{ (row.draft || row.published).title || '未命名草稿' }}</template>
+                  </el-table-column>
+                  <el-table-column v-if="page === 'branch'" label="所属机构" min-width="115" show-overflow-tooltip>
+                    <template #default="{ row }">{{ organizationNames[row.orgId] }}</template>
                   </el-table-column>
                   <el-table-column :label="maintenanceKind === 'resource' ? '分类' : '考试项目'" min-width="130">
                     <template #default="{ row }">{{ (row.draft || row.published).category || (row.draft || row.published).product || '—' }}</template>
@@ -286,7 +276,7 @@
                     <template #default="{ row }">
                       <el-button link type="primary" @click="editRecord(row)">编辑</el-button>
                       <el-button link type="primary" @click="showDetail(maintenanceKind, row, true)">预览</el-button>
-                      <el-button v-if="row.draft" link type="primary" @click="publishRecord(row)">发布</el-button>
+                      <el-button v-if="row.draft && !row.published" link type="primary" @click="publishRecord(row)">发布</el-button>
                       <el-button v-if="row.published" link type="danger" @click="withdrawRecord(row)">下架</el-button>
                     </template>
                   </el-table-column>
@@ -344,44 +334,38 @@
 
     <el-dialog :model-value="Boolean(editor)"
       :title="editor ? (editor.id ? '编辑' : '新增') + labels[editor.kind] + (editor.orgId ? ' · ' + organizationNames[editor.orgId] : '') : ''"
-      class="wide-dialog editor-dialog" :class="{ 'article-dialog': editor?.kind === 'honor' || (editor?.kind === 'resource' && editor?.item.type === 'article') }" append-to-body @close="editor = null" :close-on-click-modal="false">
-      <section v-if="honorPicker" class="team-panel honor-score-picker" aria-labelledby="honor-score-picker-title">
-        <h3 id="honor-score-picker-title">从成绩管理选择官考成绩</h3>
-        <p class="team-panel-help">{{ organizationNames[editor.orgId] }} · {{ honorScoreProducts.join('、') }}</p>
-        <div class="honor-score-filters">
-          <el-input v-model="honorPicker.query" clearable placeholder="搜索学员姓名或学员号" aria-label="搜索学员姓名或学员号"></el-input>
-          <el-select v-model="honorPicker.product" value-on-clear="" clearable placeholder="全部科目" aria-label="筛选科目">
-            <el-option v-for="product in honorScoreProducts" :key="product" :label="product" :value="product"></el-option>
-          </el-select>
-        </div>
-        <el-radio-group v-if="honorScoreRows.length" v-model="honorPicker.selectedId" class="honor-score-options" aria-label="官考成绩记录">
-          <el-radio v-for="row in honorScoreRows" :key="row.id" :value="row.id" class="honor-score-option">
-            <span class="honor-score-option-fields">
-              <span><strong>{{ row.studentName }}</strong><small>{{ row.studentNumber }}</small></span>
-              <span>{{ row.product }} · {{ row.examDate || '未记录考试日期' }}</span>
-              <strong class="honor-score-value">{{ row.score }} <small>总分</small></strong>
-            </span>
-          </el-radio>
-        </el-radio-group>
-        <p v-else class="section-empty">没有符合条件的官考成绩。</p>
-      </section>
-      <el-form v-if="editor" v-show="!honorPicker" label-position="top" class="editor-form" @submit.prevent>
+      class="wide-dialog editor-dialog" :class="{ 'article-dialog': ['honor', 'outcome'].includes(editor?.kind) || (editor?.kind === 'resource' && editor?.item.type === 'article') }"
+      append-to-body @close="editor = null" :close-on-click-modal="false" :close-on-press-escape="!honorPicker">
+      <el-form v-if="editor" label-position="top" class="editor-form" @submit.prevent>
         <div v-if="!teamPanel" class="form-grid">
           <el-form-item :label="editor.kind === 'honor' ? '学员展示名' : editor.kind === 'team' ? '战队名称' : editor.kind === 'outcome' ? '案例标题' : '资料名称'" required>
             <el-input v-model="editor.item.title" maxlength="100" :placeholder="editor.kind === 'team' ? '如周老师雅思学术战队' : undefined"></el-input>
+          </el-form-item>
+          <el-form-item v-if="editor.kind !== 'resource'" label="所属机构" required>
+            <el-select v-if="!editor.id" :model-value="editor.orgId" filterable default-first-option :disabled="saving"
+              placeholder="选择所属机构" aria-label="所属机构" @change="updateEditorOrg">
+              <el-option v-for="org in editorOrganizations" :key="org.id" :label="org.name" :value="org.id"></el-option>
+            </el-select>
+            <el-input v-else :model-value="organizationNames[editor.orgId]" readonly></el-input>
           </el-form-item>
           <el-form-item v-if="editor.kind === 'resource'" label="资料分类" required>
             <el-select v-model="editor.item.category" placeholder="请选择分类">
               <el-option v-for="value in categories" :key="value" :label="value" :value="value"></el-option>
             </el-select>
           </el-form-item>
-          <el-form-item v-else-if="editor.kind !== 'honor'" label="所属科目" required>
+          <el-form-item v-else-if="editor.kind === 'outcome'" label="所属战队" required>
+            <el-select v-model="editor.item.teamId" filterable :disabled="editorNeedsOrg"
+              :placeholder="editorNeedsOrg ? '选定机构后可选择战队' : '搜索本机构战队或科目'" @change="updateCaseTeam">
+              <el-option v-for="record in editorTeams" :key="record.id" :label="record.published.title + ' · ' + record.published.product" :value="record.id"></el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item v-else-if="editor.kind === 'team'" label="所属科目" required>
             <el-select v-model="editor.item.product" placeholder="请选择科目" @change="editor.kind === 'team' && suggestTeamName()">
               <el-option v-for="product in products" :key="product" :label="product" :value="product"></el-option>
             </el-select>
           </el-form-item>
         </div>
-        <el-form-item v-if="!teamPanel" label="排序号">
+        <el-form-item v-if="!teamPanel && editor.kind !== 'outcome'" label="排序号">
           <el-input-number v-model="editor.item.sortOrder" :min="0" :max="Number.MAX_SAFE_INTEGER" :step="1" step-strictly :controls="false" :value-on-clear="null" placeholder="选填"></el-input-number>
           <span class="form-help sort-help">{{ editor.kind === 'team' ? '同机构、同科目内，' : '' }}数字越小越靠前，留空排在最后。</span>
         </el-form-item>
@@ -400,19 +384,19 @@
           <section v-if="!teamPanel" class="team-roster">
             <header class="team-roster-heading">
               <h3>战队成员 <small>{{ selectedPeople.length }} 人</small></h3>
-              <el-button type="primary" plain @click="editor.teamPanel = { mode: 'add', query: '', selected: [] }">＋ 添加成员</el-button>
+              <el-button type="primary" plain :disabled="editorNeedsOrg" @click="editor.teamPanel = { mode: 'add', query: '', selected: [] }">＋ 添加成员</el-button>
             </header>
-            <p v-if="!selectedPeople.includes(editor.item.captain)" class="team-captain-note">{{ selectedPeople.length ? '请设置一位队长，再保存战队。' : '请添加成员并设置一位队长，再保存战队。' }}</p>
+            <p v-if="editorNeedsOrg" class="team-captain-note">选定机构后可添加本机构员工。</p>
+            <p v-else-if="!selectedPeople.includes(editor.item.captain)" class="team-captain-note">{{ selectedPeople.length ? '请设置一位队长，再保存战队。' : '请添加成员并设置一位队长，再保存战队。' }}</p>
             <ul v-if="selectedPeople.length" class="team-roster-list">
               <li v-for="id in selectedPeople" :key="id" class="team-roster-row">
                 <span class="team-roster-person">
-                  <portrait :name="staffName(id, editor.orgId)" :profile="editor.item.profileDraft[id]"></portrait>
+                  <portrait :name="staffName(id, editor.orgId)" :profile="editor.item.memberProfiles[id]"></portrait>
                   <strong>{{ staffName(id, editor.orgId) }}</strong>
                 </span>
                 <el-tag v-if="id === editor.item.captain" effect="light" size="small">队长</el-tag>
                 <span v-else class="team-roster-secondary">队员</span>
-                <span v-if="teamProfileComplete(editor.item.profileDraft[id])" class="team-roster-secondary">档案已完善</span>
-                <span v-else class="team-captain-note">档案待补充</span>
+                <span v-if="!editor.item.memberProfiles[id]?.bio?.trim()" class="team-captain-note">待填简介</span>
                 <div class="team-roster-actions">
                   <el-button link type="primary" :aria-label="'编辑 ' + staffName(id, editor.orgId) + ' 的档案'" @click="editor.teamPanel = { mode: 'profile', id }">编辑档案</el-button>
                   <el-button v-if="id !== editor.item.captain" link type="primary" :aria-label="'将 ' + staffName(id, editor.orgId) + ' 设为队长'" @click="setTeamCaptain(id)">设为队长</el-button>
@@ -443,34 +427,36 @@
           </section>
           <section v-else class="profile-editor">
             <header>
-              <portrait :name="staffName(teamPanel.id, editor.orgId)" :profile="editor.item.profileDraft[teamPanel.id]"></portrait>
+              <portrait :name="staffName(teamPanel.id, editor.orgId)" :profile="editor.item.memberProfiles[teamPanel.id]"></portrait>
               <h3>{{ staffName(teamPanel.id, editor.orgId) }}的展示档案</h3>
             </header>
-            <p class="team-panel-help">本机构内同一位老师的展示档案由其所在的战队共用。</p>
+            <p class="team-panel-help">这些资料用于当前战队，发布前请填写个人简介。</p>
+            <el-form-item label="个人简介" required><el-input v-model="editor.item.memberProfiles[teamPanel.id].bio" type="textarea" :rows="2"></el-input></el-form-item>
             <el-form-item label="教师照片">
-              <input class="file-input" type="file" accept="image/*" aria-label="上传教师照片" @change="chooseFile($event, editor.item.profileDraft[teamPanel.id], 'photo', true)">
-              <span v-if="editor.item.profileDraft[teamPanel.id].photo" class="file-summary">{{ editor.item.profileDraft[teamPanel.id].photo.name }}</span>
+              <input class="file-input" type="file" accept="image/*" aria-label="上传教师照片" @change="chooseFile($event, editor.item.memberProfiles[teamPanel.id], 'photo', true)">
+              <span v-if="editor.item.memberProfiles[teamPanel.id].photo" class="file-summary">{{ editor.item.memberProfiles[teamPanel.id].photo.name }}</span>
             </el-form-item>
             <el-form-item label="擅长方向" for="teacher-specialties">
-              <el-select id="teacher-specialties" :model-value="editor.item.profileDraft[teamPanel.id].specialties"
+              <el-select id="teacher-specialties" :model-value="editor.item.memberProfiles[teamPanel.id].specialties"
                 multiple filterable allow-create default-first-option :reserve-keyword="false" placeholder="选择或新建标签"
                 aria-label="擅长方向" aria-describedby="teacher-specialties-help" @update:model-value="updateTeacherSpecialties">
                 <el-option v-for="value in teacherSpecialtyOptions" :key="value" :label="value" :value="value"></el-option>
               </el-select>
               <span id="teacher-specialties-help" class="form-help">可多选本机构已有标签。输入新标签后按回车添加。</span>
             </el-form-item>
-            <el-form-item label="个人简介"><el-input v-model="editor.item.profileDraft[teamPanel.id].bio" type="textarea" :rows="2"></el-input></el-form-item>
-            <el-form-item label="教学理念"><el-input v-model="editor.item.profileDraft[teamPanel.id].philosophy" type="textarea" :rows="2"></el-input></el-form-item>
+            <el-form-item label="教学理念"><el-input v-model="editor.item.memberProfiles[teamPanel.id].philosophy" type="textarea" :rows="2"></el-input></el-form-item>
           </section>
         </template>
         <template v-else-if="editor.kind === 'honor'">
           <section class="honor-score-source" aria-labelledby="honor-score-source-title">
             <header class="team-roster-heading">
               <h3 id="honor-score-source-title">官考成绩</h3>
-              <el-button type="primary" plain :disabled="saving" @click="openHonorPicker">{{ linkedHonorScore ? '更换官考成绩' : '选择官考成绩' }}</el-button>
+              <el-button type="primary" plain :disabled="saving || editorNeedsOrg" @click="openHonorPicker">{{ linkedHonorScore ? '更换官考成绩' : '选择官考成绩' }}</el-button>
             </header>
             <div v-if="editor.item.score" class="honor-score-source-body">
-              <p v-if="linkedHonorScore" class="honor-score-origin">{{ linkedHonorScore.studentName }} · {{ linkedHonorScore.studentNumber }} · 成绩管理</p>
+              <p v-if="linkedHonorScore" class="honor-score-origin">
+                <el-tag type="success" effect="light">已关联 {{ linkedHonorScore.studentName }}（{{ linkedHonorScore.studentNumber }}）</el-tag>
+              </p>
               <p v-else class="team-captain-note">这份成绩尚未关联成绩管理。发布前请选择一份官考记录。</p>
               <dl class="honor-scores">
                 <div><dt>科目</dt><dd>{{ editor.item.product }}</dd></div>
@@ -479,7 +465,7 @@
                 <div v-for="part in honorScoreBreakdown(editor.item)" :key="part.label"><dt>{{ part.label }}</dt><dd>{{ part.value }}</dd></div>
               </dl>
             </div>
-            <p v-else class="honor-score-source-body form-help">选择本机构的一份官考记录，自动带入科目、考试日期和成绩。</p>
+            <p v-else class="honor-score-source-body form-help">{{ editorNeedsOrg ? '选定机构后可关联本机构的官考成绩。' : '选择本机构的一份官考记录，自动带入科目、考试日期和成绩。' }}</p>
           </section>
           <div class="form-grid">
             <el-form-item label="就读学校" required><el-input v-model="editor.item.school"></el-input></el-form-item>
@@ -504,70 +490,64 @@
           </div>
           <section class="article-editor-section honor-story-editor">
             <div class="block-editor-tools"><strong>学习故事（选填）</strong></div>
-            <article-editor v-if="editorReady" v-model="editor.item.learningStoryHtml" placeholder="可自由编排备考经历、学员寄语、老师点评和图片…"></article-editor>
+            <article-editor v-if="editorContentReady" v-model="editor.item.learningStoryHtml" placeholder="可自由编排备考经历、学员寄语、老师点评和图片…"></article-editor>
             <p v-else class="form-help">正在载入学习历程…</p>
           </section>
         </template>
         <template v-else>
-          <div class="form-grid">
-            <el-form-item label="所属战队" required><el-select v-model="editor.item.teamId" filterable placeholder="选择本机构已发布战队">
-              <el-option v-for="record in editorTeams" :key="record.id" :label="record.published.title" :value="record.id"></el-option>
-            </el-select></el-form-item>
-            <el-form-item label="教学周期"><el-input v-model="editor.item.duration"></el-input></el-form-item>
-            <el-form-item label="课次"><el-input v-model="editor.item.lessons" inputmode="numeric"></el-input></el-form-item>
-          </div>
-          <el-form-item label="学员背景与起点"><el-input v-model="editor.item.context" type="textarea" :rows="2"></el-input></el-form-item>
-          <el-form-item label="学习问题" required><el-input v-model="editor.item.problem" type="textarea" :rows="2"></el-input></el-form-item>
-          <el-form-item label="教学做法" required><el-input v-model="editor.item.method" type="textarea" :rows="4"></el-input></el-form-item>
-          <el-form-item label="提分结果" required><el-input v-model="editor.item.result"></el-input></el-form-item>
-          <div class="form-grid">
-            <el-form-item label="起点分（可选）"><el-input v-model="editor.item.before" inputmode="decimal"></el-input></el-form-item>
-            <el-form-item label="结果分（可选）"><el-input v-model="editor.item.after" inputmode="decimal"></el-input></el-form-item>
-            <el-form-item label="总分或单项"><el-input v-model="editor.item.metric"></el-input></el-form-item>
-            <el-form-item label="测评来源"><el-input v-model="editor.item.source"></el-input></el-form-item>
-          </div>
-          <el-form-item label="适用学情与可复用做法"><el-input v-model="editor.item.takeaway" type="textarea" :rows="2"></el-input></el-form-item>
+          <fieldset class="case-score-fields">
+            <legend>成绩摘要</legend>
+            <div class="form-grid case-score-grid">
+              <el-form-item label="进步科目" required><el-input v-model="editor.item.metric" placeholder="如雅思听力、雅思总分"></el-input></el-form-item>
+              <el-form-item label="起点分" required><el-input v-model="editor.item.before" inputmode="decimal"></el-input></el-form-item>
+              <el-form-item label="结果分" required><el-input v-model="editor.item.after" inputmode="decimal"></el-input></el-form-item>
+            </div>
+          </fieldset>
+          <section class="article-editor-section case-editor" aria-labelledby="case-body-label">
+            <div class="block-editor-tools"><strong id="case-body-label">案例正文</strong></div>
+            <article-editor v-if="editorContentReady" v-model="editor.item.caseHtml"
+              placeholder="写下教学做法与学员的变化，可以加入课堂图片或练习样例…"></article-editor>
+            <p v-else class="form-help">正在载入案例正文…</p>
+            <div v-if="editorContentReady && editor.item.blocks?.length" class="case-original-images">
+              <p class="form-help">原案例配图</p>
+              <div v-for="block in editor.item.blocks" :key="block.id">
+                <span>{{ block.text || block.media.name }}</span>
+                <el-button link type="danger" @click="editor.item.blocks = editor.item.blocks.filter(entry => entry.id !== block.id)">移除</el-button>
+              </div>
+            </div>
+          </section>
+          <details class="case-options">
+            <summary>补充信息（选填）</summary>
+            <div class="case-options-body">
+              <el-form-item label="测评来源"><el-input v-model="editor.item.source" placeholder="如入学测评至阶段模考"></el-input></el-form-item>
+              <div class="form-grid">
+                <el-form-item label="课次"><el-input v-model="editor.item.lessons" inputmode="numeric"></el-input></el-form-item>
+                <el-form-item label="排序号">
+                  <el-input-number v-model="editor.item.sortOrder" :min="0" :max="Number.MAX_SAFE_INTEGER" :step="1" step-strictly :controls="false" :value-on-clear="null" placeholder="选填"></el-input-number>
+                  <span class="form-help sort-help">数字越小越靠前，留空排在最后。</span>
+                </el-form-item>
+              </div>
+              <el-form-item label="案例附件">
+                <input class="file-input" aria-label="选择案例附件" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,image/*,video/*" @change="chooseFile($event, editor.item, 'attachment')">
+                <span v-if="editor.item.attachment" class="file-summary">{{ editor.item.attachment.name }}</span>
+                <el-button v-if="editor.item.attachment" link type="danger" @click="editor.item.attachment = null">移除附件</el-button>
+              </el-form-item>
+            </div>
+          </details>
         </template>
         <section v-if="editor.kind === 'resource' && editor.item.type === 'article'" class="article-editor-section">
           <div class="block-editor-tools"><strong>图文正文</strong></div>
-          <article-editor v-if="editorReady" v-model="editor.item.articleHtml"></article-editor>
+          <article-editor v-if="editorContentReady" v-model="editor.item.articleHtml"></article-editor>
           <p v-else class="form-help">正在载入正文…</p>
         </section>
-        <section v-if="editor.kind === 'outcome'" class="block-editor">
-          <div class="block-editor-tools">
-            <strong>教学过程图文</strong>
-            <el-button @click="addBlock('text')">添加段落</el-button>
-            <el-button @click="addBlock('image')">添加图片</el-button>
-          </div>
-          <section v-for="(block, i) in editor.item.blocks" :key="block.id" class="block-edit">
-            <header><strong>{{ block.type === 'text' ? '文字段落' : '图片' }}</strong>
-              <el-button link @click="moveEntry(editor.item.blocks, i, -1)" :disabled="i === 0">上移</el-button>
-              <el-button link @click="moveEntry(editor.item.blocks, i, 1)" :disabled="i === editor.item.blocks.length - 1">下移</el-button>
-              <el-button link type="danger" @click="editor.item.blocks.splice(i, 1)">移除</el-button>
-            </header>
-            <template v-if="block.type === 'text'">
-              <el-input v-model="block.heading" placeholder="小标题（选填）" aria-label="段落小标题"></el-input>
-              <el-input v-model="block.text" type="textarea" :rows="3" placeholder="输入正文" aria-label="段落正文"></el-input>
-            </template>
-            <template v-else>
-              <input class="file-input" type="file" accept="image/*" aria-label="选择配图" @change="chooseFile($event, block, 'media', true)">
-              <span v-if="block.media" class="file-summary">{{ block.media.name }}</span>
-              <el-input v-model="block.text" placeholder="图片说明（选填）" aria-label="图片说明"></el-input>
-            </template>
-          </section>
-        </section>
-        <el-form-item v-if="editor.kind === 'honor' || editor.kind === 'outcome' || (editor.kind === 'resource' && editor.item.type === 'attachment')"
+        <el-form-item v-if="editor.kind === 'honor' || (editor.kind === 'resource' && editor.item.type === 'attachment')"
           :label="editor.kind === 'resource' ? '资料文件' : '学习材料附件'">
           <input class="file-input" aria-label="选择附件" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,image/*,video/*" @change="chooseFile($event, editor.item, 'attachment')">
           <span v-if="editor.item.attachment" class="file-summary">当前文件 {{ editor.item.attachment.name }}</span>
         </el-form-item>
       </el-form>
       <template #footer>
-        <template v-if="honorPicker">
-          <el-button @click="editor.honorPicker = null">取消</el-button>
-          <el-button type="primary" :disabled="!pickedHonorScore" @click="applyHonorScore">带入成绩</el-button>
-        </template>
-        <template v-else-if="teamPanel">
+        <template v-if="teamPanel">
           <el-button :type="teamPanel.mode === 'profile' ? 'primary' : 'default'" @click="editor.teamPanel = null">返回名单</el-button>
           <el-button v-if="teamPanel.mode === 'add'" type="primary" :disabled="!teamPanel.selected.length" @click="addTeamMembers">
             {{ teamPanel.selected.length ? '添加 ' + teamPanel.selected.length + ' 人' : '添加成员' }}
@@ -581,6 +561,42 @@
           <el-button type="primary" :loading="saving" :disabled="!editorReady" @click="saveEditor(true)">发布</el-button>
         </template>
       </template>
+    </el-dialog>
+
+    <el-dialog :model-value="Boolean(honorPicker)" title="选择官考成绩" class="wide-dialog honor-score-dialog"
+      append-to-body destroy-on-close :close-on-click-modal="false" @update:model-value="visible => !visible && closeHonorPicker()">
+      <template v-if="honorPicker">
+        <el-alert :title="'可关联 ' + organizationNames[editor.orgId] + ' 的一条有效官考成绩。'" type="info" show-icon :closable="false"></el-alert>
+        <el-form inline class="honor-score-filters" @submit.prevent="searchHonorScores">
+          <el-form-item label="学员" class="honor-score-query">
+            <el-input v-model="honorPicker.query" clearable placeholder="输入学员姓名或学员号" aria-label="学员姓名或学员号"></el-input>
+          </el-form-item>
+          <el-form-item label="考试项目" class="honor-score-product">
+            <el-select v-model="honorPicker.product" value-on-clear="" clearable placeholder="全部" aria-label="筛选考试项目">
+              <el-option v-for="product in honorScoreProducts" :key="product" :label="product" :value="product"></el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item><el-button native-type="submit" type="primary">搜索</el-button></el-form-item>
+        </el-form>
+        <el-table :data="honorScorePage" row-key="id" border stripe max-height="420" empty-text="暂无匹配的官考成绩">
+          <el-table-column align="center" label="学员姓名" prop="studentName" min-width="100" show-overflow-tooltip></el-table-column>
+          <el-table-column align="center" label="学员号" prop="studentNumber" min-width="118"></el-table-column>
+          <el-table-column align="center" label="考试项目" prop="product" min-width="96"></el-table-column>
+          <el-table-column align="center" label="官考日期" min-width="115">
+            <template #default="{ row }">{{ row.examDate || '—' }}</template>
+          </el-table-column>
+          <el-table-column align="center" label="总分" prop="score" width="74"></el-table-column>
+          <el-table-column align="center" label="操作" width="90" fixed="right">
+            <template #default="{ row }">
+              <span v-if="row.id === linkedHonorScore?.id" class="honor-score-linked">已关联</span>
+              <el-button v-else link type="primary" @click="applyHonorScore(row.id)">选择</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-pagination v-if="honorScoreRows.length" v-model:current-page="honorPicker.page" :page-size="honorScorePageSize"
+          :total="honorScoreRows.length" layout="total, prev, pager, next" :pager-count="5" class="honor-score-pagination"></el-pagination>
+      </template>
+      <template #footer><el-button @click="closeHonorPicker">取消</el-button></template>
     </el-dialog>
 
     <el-dialog :model-value="Boolean(detail)"
@@ -732,46 +748,41 @@
         </section>
       </template>
       <template v-else>
-        <header class="case-header">
-          <div v-if="item.product || teamName" class="case-context">
-            <span v-if="item.product" class="case-subject">{{ item.product }}</span>
-            <span v-if="teamName">{{ teamName }}</span>
-          </div>
-          <h2>{{ item.title || '未命名教学成果' }}</h2>
-        </header>
-        <div class="case-reading">
-          <div class="case-narrative">
-            <section class="case-section"><h3>学情诊断</h3><p v-if="item.context" class="prose">{{ item.context }}</p><p class="prose">{{ item.problem }}</p></section>
-            <section class="case-section"><h3>教学做法</h3><p class="prose">{{ item.method }}</p>
-              <story-blocks v-if="blocks.length" :blocks="blocks"></story-blocks>
-            </section>
-            <section v-if="item.takeaway" class="case-section"><h3>适用学情与可复用做法</h3><p class="prose">{{ item.takeaway }}</p></section>
-          </div>
-          <aside class="case-section outcome-detail">
-            <h3>提分结果</h3><p class="case-result-summary">{{ item.result }}</p>
-            <div v-if="item.before && item.after" class="score-pair">
-              <span class="score-point"><small>起点分</small><strong>{{ item.before }}</strong></span>
-              <span class="score-direction" aria-hidden="true">→</span>
-              <span class="score-point score-end"><small>结果分</small><strong>{{ item.after }}</strong></span>
+        <header class="case-header" :class="{ 'with-comparison': caseScore }">
+          <div class="case-overview">
+            <div v-if="item.product || teamName" class="case-context">
+              <span v-if="item.product" class="case-subject">{{ item.product }}</span>
+              <span v-if="teamName">{{ teamName }}</span>
             </div>
-            <dl v-if="item.metric || item.source || item.duration || item.lessons" class="case-facts">
-              <div v-if="item.metric"><dt>成绩项目</dt><dd>{{ item.metric }}</dd></div>
-              <div v-if="item.source"><dt>测评来源</dt><dd>{{ item.source }}</dd></div>
-              <div v-if="item.duration"><dt>教学周期</dt><dd>{{ item.duration }}</dd></div>
-              <div v-if="item.lessons"><dt>课次</dt><dd>{{ item.lessons }} 次</dd></div>
-            </dl>
+            <h2>{{ item.title || '未命名教学成果' }}</h2>
+            <p v-if="!caseScore && item.result" class="case-result-summary">{{ item.result }}</p>
+            <p v-if="item.lessons" class="case-lessons">课次 · {{ item.lessons }} 次</p>
+            <p v-if="!caseScore && item.source" class="case-lessons">测评来源 · {{ item.source }}</p>
+          </div>
+          <aside v-if="caseScore" class="case-comparison" aria-label="成绩摘要">
+            <h3>{{ caseScore.metric || '成绩摘要' }}</h3>
+            <div class="score-pair">
+              <span class="score-point"><small>起点分</small><strong>{{ caseScore.before }}</strong></span>
+              <span class="score-direction" aria-hidden="true">→</span>
+              <span class="score-point score-end"><small>结果分</small><strong>{{ caseScore.after }}</strong></span>
+            </div>
+            <p v-if="item.source" class="case-score-source">{{ item.source }}</p>
           </aside>
+        </header>
+        <section v-if="caseHtml || caseBlocks.length" class="case-narrative" aria-label="案例正文">
+          <div v-if="caseHtml" class="rich-article" v-html="caseHtml"></div>
+          <story-blocks v-if="caseBlocks.length" :blocks="caseBlocks"></story-blocks>
+        </section>
+        <div v-if="item.attachment" class="case-attachment">
+          <button type="button" class="case-attachment-link" @click="openAttachment(item.attachment)"
+            :aria-label="'在新标签页打开 ' + (item.attachment.name || '附件')">{{ item.attachment.name || '附件' }}</button>
         </div>
       </template>
-      <attachment-preview v-if="kind !== 'resource' && item.attachment" :attachment="item.attachment"></attachment-preview>
+      <attachment-preview v-if="kind === 'honor' && item.attachment" :attachment="item.attachment"></attachment-preview>
     </article>
   </template>
 
   <template id="planner-template">
-    <div class="page-heading planner-heading">
-      <h1>课程规划</h1>
-      <div class="examples"><el-button @click="loadExample('雅思')">加载雅思样例</el-button><el-button @click="loadExample('托福')">加载托福样例</el-button></div>
-    </div>
     <div class="planner-layout">
       <form class="surface scores" aria-labelledby="scores-title" @submit.prevent="generate">
         <div class="planner-panel-heading">
@@ -801,8 +812,12 @@
         </el-checkbox-group>
         <div class="generate-row">
           <el-button type="primary" native-type="submit">生成方案</el-button>
-          <p class="rule-reference">下拉列表仅提供原表有明确课次依据的组合</p>
+          <div class="examples">
+            <el-button link type="primary" @click="loadExample('雅思')">加载雅思样例</el-button>
+            <el-button link type="primary" @click="loadExample('托福')">加载托福样例</el-button>
+          </div>
         </div>
+        <p class="rule-reference">下拉列表仅提供原表有明确课次依据的组合</p>
       </form>
       <section class="surface planner-results" aria-labelledby="plan-summary-title">
         <template v-if="result">

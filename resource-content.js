@@ -52,8 +52,9 @@
     return container.innerHTML;
   }
 
-  function hasArticleContent(html) {
+  function hasArticleContent(html, ignoreHeadings = false) {
     const fragment = htmlFragment(html);
+    if (ignoreHeadings) fragment.querySelectorAll('h1, h2, h3, h4, h5').forEach(heading => heading.remove());
     return Boolean(fragment.textContent.trim() || fragment.querySelector('img'));
   }
 
@@ -89,16 +90,21 @@
     }
   }
 
-  async function legacyArticle(blocks, body) {
+  async function legacyArticle(blocks, body, keepImage) {
     const container = document.createElement('div');
     for (const block of (blocks?.length ? blocks : [{ type: 'text', text: body }])) {
       if (block.type === 'image') {
-        const file = block.media?.id && await window.TeachingFiles.getFile(block.media.id);
         let source = imageLink(block.media?.url);
-        if (file) {
-          try { source = await articleImage(file); } catch { /* Old attachments remain available in the published version. */ }
+        if (!source && block.media?.id) {
+          try {
+            const file = await window.TeachingFiles.getFile(block.media.id);
+            if (file) source = await articleImage(file);
+          } catch { /* Unconverted case images can still be displayed as attachments. */ }
         }
-        if (!source) continue;
+        if (!source) {
+          if (block.media) keepImage?.(block);
+          continue;
+        }
         const line = document.createElement('p');
         const image = document.createElement('img');
         image.src = source;
