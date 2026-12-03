@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文件阅读</title>
+  <link rel="icon" href="./assets/logo.png">
+  <link rel="stylesheet" href="./attachment-viewer.css">
+</head>
+<body>
+  <header class="viewer-toolbar">
+    <h1 id="file-title">文件阅读</h1>
+    <div class="viewer-actions">
+      <button id="fullscreen" hidden>全屏</button>
+      <a id="download" class="download" hidden>下载</a>
+    </div>
+  </header>
+  <main>
+    <p id="status" role="status">正在打开文件…</p>
+    <iframe id="pdf" title="PDF 文件" hidden></iframe>
+    <section id="slides" aria-label="演示文稿" hidden>
+      <div class="slide-stage"><div id="slide"></div></div>
+      <div class="slide-navigation">
+        <button id="previous">上一页</button>
+        <span id="page" class="page-count" aria-live="polite"></span>
+        <button id="next">下一页</button>
+      </div>
+    </section>
+  </main>
+  <script src="./attachments.js"></script>
+  <script src="./slide-preview.js"></script>
+  <script src="./assets/presentation-sample.js"></script>
+  <script src="./attachment-viewer.js"></script>
+</body>
+</html>

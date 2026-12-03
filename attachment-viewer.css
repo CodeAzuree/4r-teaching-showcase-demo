@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; margin: 0;
+  background: #243447; color: #ecf2f9;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.viewer-toolbar {
+  display: flex; min-height: 51px; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 7px clamp(12px, 2vw, 26px); border-bottom: 1px solid #384d68; background: #11233a;
+}
+h1 { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 650; }
+.viewer-actions, .slide-navigation { display: flex; flex: none; align-items: center; justify-content: center; gap: 9px; }
+.viewer-actions > *, button {
+  padding: 5px 11px; border: 1px solid #60768e; border-radius: 5px; background: #203752;
+  color: inherit; text-decoration: none; font: inherit; font-size: .875rem; cursor: pointer;
+}
+.viewer-actions > *:hover, button:not(:disabled):hover { background: #314f72; }
+.viewer-actions .download { border-color: #478cdf; background: #1665bd; font-weight: 650; }
+.viewer-actions .download:hover { background: #1e75d2; }
+button:disabled { opacity: .48; cursor: default; }
+button:focus-visible, a:focus-visible { outline: 2px solid #a4c9fc; outline-offset: 2px; }
+main { position: relative; min-height: 0; }
+#status { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 18px; text-align: center; }
+#pdf { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+#slides { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; padding: clamp(8px, 2vw, 22px); }
+.slide-stage { display: grid; min-height: 0; place-items: center; container-type: size; }
+#slide {
+  position: relative; width: min(100cqw, calc(100cqh * var(--slide-ratio))); aspect-ratio: var(--slide-ratio);
+  overflow: hidden; container-type: inline-size; background: #fff; color: #152338;
+}
+.slide-shape { position: absolute; overflow: hidden; }
+.slide-shape img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.slide-shape p { margin: 0; white-space: pre-wrap; line-height: 1.18; }
+.slide-navigation { padding-top: 10px; }
+.page-count { min-width: 7em; text-align: center; font-variant-numeric: tabular-nums; }
