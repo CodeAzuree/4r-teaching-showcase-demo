@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="新航道4R系统教学统计">
+    <title>教学统计 · 新航道4R系统</title>
+    <link rel="icon" href="./logo.png">
+    <link rel="stylesheet" href="./styles.css">
+    <script defer src="./mock-data.js"></script>
+    <script defer src="./history.js"></script>
+    <script defer src="./statistics.js"></script>
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="site-menu" aria-label="4R 页面导航">
+        <a class="brand" href="https://4r.xhd.cn/" aria-label="返回新航道4R系统">
+          <img src="./logo.png" alt="" width="40" height="40">
+          <span>新航道4R系统</span>
+        </a>
+        <div class="menu-group">教学展示</div>
+        <a class="menu-item" href="./index.html" aria-current="page">教学统计</a>
+      </aside>
+      <div class="workspace">
+        <header class="site-header">
+          <nav aria-label="系统位置">教学展示 <span aria-hidden="true">/</span> <strong>教学统计</strong></nav>
+        </header>
+        <div class="site-tabs" aria-hidden="true"><span>教学统计</span></div>
+        <main class="page" id="statistics" aria-label="教学统计">
+          <div class="analysis-view" id="monthly-view">
+            <form class="card period" id="period-form">
+              <div class="period-fields">
+                <label for="statistics-month">统计月份</label>
+                <input id="statistics-month" name="month" type="month" min="0001-01" max="9999-12" placeholder="YYYY-MM" required>
+                <button class="button button--primary" type="submit">查询</button>
+              </div>
+              <p id="period-comparison" class="period-comparison"></p>
+            </form>
+
+            <section id="summary" class="summary" aria-label="本月综合评级分布"></section>
+
+            <section class="card results" aria-labelledby="results-title">
+              <nav id="level-path" class="level-path" aria-label="统计层级" hidden></nav>
+              <div class="results-heading">
+                <div class="results-title"><h2 id="results-title" tabindex="-1">分校评估</h2><span id="results-count"></span></div>
+                <div class="view-switch" id="monthly-view-switch" role="group" aria-label="月度评估视图">
+                  <button type="button" data-view="table" aria-controls="table-view" aria-pressed="true">表格视图</button>
+                  <button type="button" data-view="charts" aria-controls="charts-view" aria-pressed="false">图表视图</button>
+                </div>
+              </div>
+              <div id="metric-tabs" class="metric-tabs" role="group" aria-label="切换评估指标"></div>
+              <div id="table-view">
+                <div class="table-tools">
+                  <div class="table-filters">
+                    <input type="search" id="object-search" aria-controls="results-table" aria-label="搜索分校名称" placeholder="搜索分校名称">
+                    <select id="rating-filter" aria-controls="results-table" aria-label="按评级筛选"></select>
+                  </div>
+                </div>
+                <div class="table-scroll" role="region" aria-label="统计结果表格" tabindex="0">
+                  <table id="results-table" aria-labelledby="results-title"></table>
+                  <p id="table-empty" class="table-empty" hidden>当前筛选条件下没有匹配的记录。</p>
+                </div>
+                <nav id="table-pagination" class="table-pagination" aria-label="表格分页" hidden>
+                  <button class="button" id="previous-page" type="button">上一页</button>
+                  <span id="page-count" aria-live="polite"></span>
+                  <button class="button" id="next-page" type="button">下一页</button>
+                </nav>
+              </div>
+              <div id="charts-view" class="charts-view" hidden></div>
+            </section>
+          </div>
+
+          <section class="analysis-view" id="history-view" aria-labelledby="history-title" hidden>
+            <header class="history-header">
+              <button class="text-button history-back" id="history-back" type="button">返回月度评估</button>
+              <p class="history-path" id="history-path"></p>
+              <h2 id="history-title" tabindex="-1"></h2>
+            </header>
+            <form class="card period history-period" id="history-period">
+              <div class="period-fields">
+                <div class="history-date-field">
+                  <label for="history-start">起始月份</label>
+                  <input id="history-start" type="month" min="0001-01" max="9999-12" placeholder="YYYY-MM" required>
+                </div>
+                <div class="history-date-field">
+                  <label for="history-end">结束月份</label>
+                  <input id="history-end" type="month" min="0001-01" max="9999-12" placeholder="YYYY-MM" required>
+                </div>
+                <button class="button button--primary" type="submit">查询</button>
+              </div>
+              <div class="history-presets" role="group" aria-label="历史月份快捷选择">
+                <button class="button" data-history-length="6" type="button">近 6 个月</button>
+                <button class="button" data-history-length="12" type="button">近 12 个月</button>
+              </div>
+              <p class="period-comparison" id="history-window"></p>
+            </form>
+            <section class="history-summary" id="history-summary" aria-label="历史评级概览"></section>
+            <section class="card results history-results" aria-labelledby="history-results-title">
+              <div class="results-heading">
+                <div class="results-title"><h3 id="history-results-title">逐月表现</h3></div>
+                <div class="view-switch" id="history-view-switch" role="group" aria-label="历史表现视图">
+                  <button type="button" data-history-view="table" aria-controls="history-table-view" aria-pressed="false">表格视图</button>
+                  <button type="button" data-history-view="charts" aria-controls="history-charts-view" aria-pressed="true">图表视图</button>
+                </div>
+              </div>
+              <div id="history-tabs" class="metric-tabs" role="group" aria-label="切换历史指标"></div>
+              <div id="history-table-view" hidden>
+                <div class="table-scroll" role="region" aria-label="逐月数据表格" tabindex="0">
+                  <table id="history-table" class="evaluation-table history-table"></table>
+                </div>
+                <nav id="history-table-pages" class="table-pagination" aria-label="逐月表格分页" hidden>
+                  <button class="button" data-history-page="-1" type="button">上一页</button>
+                  <span aria-live="polite"></span>
+                  <button class="button" data-history-page="1" type="button">下一页</button>
+                </nav>
+              </div>
+              <div id="history-charts-view"></div>
+              <nav id="history-chart-pages" class="table-pagination" aria-label="图表月份分段" hidden>
+                <button class="button" data-history-window="-1" type="button">更早月份</button>
+                <span aria-live="polite"></span>
+                <button class="button" data-history-window="1" type="button">更晚月份</button>
+              </nav>
+            </section>
+          </section>
+          <noscript>请启用 JavaScript 以查看教学统计。</noscript>
+          <p id="update-status" role="status" class="visually-hidden"></p>
+        </main>
+      </div>
+    </div>
+
+    <dialog class="evidence" id="evidence" aria-labelledby="evidence-title">
+      <header class="evidence-header">
+        <div><div id="evidence-path" class="evidence-path"></div><h2 id="evidence-title"></h2></div>
+        <form method="dialog"><button type="submit" class="close-button" aria-label="关闭评级依据" autofocus>×</button></form>
+      </header>
+      <div id="evidence-content" class="evidence-content"></div>
+      <footer class="evidence-footer" id="evidence-footer" hidden></footer>
+    </dialog>
+  </body>
+</html>
